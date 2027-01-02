@@ -603,7 +603,24 @@
     text-align: start;
 }
 .track-card > :is(md-ripple, md-focus-ring) { border-radius: inherit; }
-.queue-row .media-row__title { font: var(--type-title-sm); }
+.queue-row .media-row__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-inline-size: 100%;
+    font: var(--type-title-sm);
+}
+.queue-row .media-row__title > .icon {
+    --icon-size: 13px;
+    flex-shrink: 0;
+    opacity: .72;
+}
+.queue-row .media-row__title > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .queue-row .media-row__cover { border-radius: 8px; }
 .queue-row .badge { padding-inline: 5px; }
 .queue-row[data-track="playing"] { background-color: var(--tone); color: var(--on-tone); }

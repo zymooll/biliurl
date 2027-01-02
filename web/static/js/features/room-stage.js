@@ -333,7 +333,7 @@ export function createFeature(ctx) {
                 <md-filled-tonal-button type="button" data-action="bind" aria-expanded="false" aria-controls="room-bind-content">
                   ${icon('users')}<span data-slot="bind-label"></span>
                 </md-filled-tonal-button>
-                <md-filled-tonal-button type="button" data-action="reopen">${icon('refresh-cw')}重新开放认领</md-filled-tonal-button>
+                <md-filled-tonal-button type="button" data-action="reopen" title="重新开放认领">${icon('refresh-cw')}重开认领</md-filled-tonal-button>
                 <md-outlined-button type="button" data-action="switch">${icon('arrow-right')}换房</md-outlined-button>
                 <md-filled-tonal-button type="button" class="button--danger" data-action="close">${icon('x')}关闭房间</md-filled-tonal-button>
                 <div class="room-bind contextual-popover" id="room-bind-content" data-slot="room-bind" data-open="false" inert aria-hidden="true">
