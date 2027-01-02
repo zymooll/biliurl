@@ -43,6 +43,7 @@ static_assets! {
     "js/core/boundary.js" => JS,
     "js/core/poller.js" => JS,
     "js/core/dom.js" => JS,
+    "js/core/icon-motion.js" => JS,
     "js/core/monet.js" => JS,
     "js/core/motion.js" => JS,
     "js/core/overlays.js" => JS,
