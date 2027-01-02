@@ -1,10 +1,15 @@
 import { escapeHtml as esc, safeImageUrl } from '../core/dom.js';
+import { morphIcon, pulseIcon } from '../core/icon-motion.js';
 
 const icon = (name, slotted = false) => `<svg class="icon" ${slotted ? 'slot="icon" ' : ''}aria-hidden="true" focusable="false"><use href="#i-${name}"></use></svg>`;
 const sources = { all: '全部', ncm: '网易云', playlist: '歌单', bili: 'B站' };
 const itemSource = item => item.source === 'bili' || item.bvid ? 'bili' : 'ncm';
 const labels = { play_next: '插播', mv_append: 'MV 入队', mv_play_now: '播放 MV' };
 const actionIcons = { play_next: 'skip-forward', mv_append: 'plus', mv_play_now: 'video' };
+const pressPulses = {
+    'clear-recent': 'trash', clear: 'nudge-left', 'retry-hot': 'spin', retry: 'spin',
+    prev: 'nudge-left', next: 'nudge-right', 'more-hot': 'nudge-right'
+};
 const badgeLabels = { unblock: '解灰', vip: 'VIP', mv: 'MV', lossless: '无损' };
 const recentKey = 'vrc_recent_tracks';
 const recentCard = '.track-card[data-shelf="recent"]';
@@ -193,6 +198,40 @@ export function createFeature(ctx) {
     let visibleItems = [];
     let recent = readRecent(storage);
     let hot;
+    const addTimers = new Map();
+
+    // Navigation and retry can remove their own button synchronously on click.
+    function pulsePress(button) {
+        const kind = pressPulses[button?.dataset.action];
+        if (kind && !button.disabled && !button.closest('[inert]')) pulseIcon(button, kind);
+    }
+
+    function setAdded(button, added, instant = false) {
+        const options = { preset: 'copy', instant };
+        if (button.matches('[data-action="import"], [data-action="append_all"]')) options.slot = 'icon';
+        if (added) button.dataset.iconState = 'success';
+        else delete button.dataset.iconState;
+        morphIcon(button, added ? 'check' : 'plus', options);
+    }
+
+    function showAdded(button, recentId) {
+        // The identity event can replace and reorder every recent card before the command resolves.
+        const target = () => {
+            if (!recentId) return button;
+            const index = recent.findIndex(entry => keyOf(entry) === recentId);
+            return recentSection.querySelector(`${recentCard}[data-index="${index}"] [data-action="append"]`);
+        };
+        const current = target();
+        if (!current || !root.contains(current) || current.closest('[hidden], [inert]')) return;
+        const key = recentId ?? button;
+        addTimers.get(key)?.();
+        setAdded(current, true);
+        addTimers.set(key, ctx.timeout(() => {
+            addTimers.delete(key);
+            const active = target();
+            if (active && root.contains(active)) setAdded(active, false);
+        }, 1100));
+    }
 
     function capacity() {
         const atLimit = full();
@@ -232,8 +271,13 @@ export function createFeature(ctx) {
     function renderRecent() {
         recentSection.innerHTML = `<header class="shelf__header">
             <h3 class="shelf__title" tabindex="-1">最近常点</h3>
-            ${recent.length ? '<md-text-button data-action="clear-recent">清空记录</md-text-button>' : ''}
+            ${recent.length ? `<md-text-button data-action="clear-recent">${icon('trash-2', true)}清空记录</md-text-button>` : ''}
             </header>${recent.length ? recentCards(recent.slice(0, 4)) : '<p class="field__hint">点播后，常听的曲目会显示在这里。</p>'}`;
+        for (const card of recentSection.querySelectorAll(recentCard)) {
+            if (addTimers.has(keyOf(recent[Number(card.dataset.index)]))) {
+                setAdded(card.querySelector('[data-action="append"]'), true, true);
+            }
+        }
         capacity();
     }
 
@@ -275,7 +319,7 @@ export function createFeature(ctx) {
         if (signal.aborted) return;
         section.setAttribute('aria-busy', 'false');
         section.innerHTML = hot.length ? `<ol class="media-list">${hot.map(hotRow).join('')}</ol>` :
-            '<p class="field__hint">暂无热门曲目 <md-text-button data-action="retry-hot">重试</md-text-button></p>';
+            `<p class="field__hint">暂无热门曲目 <md-text-button data-action="retry-hot">${icon('refresh-cw', true)}重试</md-text-button></p>`;
         capacity();
     }
 
@@ -287,7 +331,8 @@ export function createFeature(ctx) {
         for (const item of s.items) counts[itemSource(item)]++;
         for (const chip of filters.children) {
             const key = chip.dataset.filter;
-            chip.setAttribute('label', `${sources[key]} (${counts[key]})`);
+            const label = `${sources[key]} (${counts[key]})`;
+            if (chip.getAttribute('label') !== label) chip.setAttribute('label', label);
             chip.selected = key === activeFilter;
         }
         return activeFilter === 'all' ? s.items : s.items.filter(item => itemSource(item) === activeFilter);
@@ -300,7 +345,7 @@ export function createFeature(ctx) {
         if (s.state !== 'ready' || !s.items.length) {
             const message = s.error || (s.playlist ? (s.playlist.trackCount ? '未获取到歌单曲目' : '歌单为空') : '未找到相关结果');
             return `${heading}<div class="empty-state" data-kind="${s.state === 'error' ? 'error' : 'empty'}">
-                <p>${esc(message)}</p><md-outlined-button data-action="retry">重新尝试</md-outlined-button></div>`;
+                <p>${esc(message)}</p><md-outlined-button data-action="retry">${icon('refresh-cw', true)}重新尝试</md-outlined-button></div>`;
         }
         if (!visibleItems.length) return '<div class="empty-state" data-kind="empty"><p>该来源本页暂无结果，请切换筛选。</p></div>';
         return `${heading}
@@ -320,6 +365,7 @@ export function createFeature(ctx) {
         renderedFilter = activeFilter;
         visibleItems = filterItems(s);
         const idle = s.state === 'idle';
+        const returning = idle && home.hidden;
         show(home, idle);
         show(results, !idle);
         results.dataset.state = s.state;
@@ -327,18 +373,27 @@ export function createFeature(ctx) {
         results.setAttribute('aria-busy', String(s.state === 'loading'));
         const count = s.state === 'loading' ? '正在搜索或解析' : s.state === 'error' ? '搜索失败' :
             s.biliVideo ? s.total + ' 个分P' : s.playlist ? '歌单 ' + s.total + ' 首' : '本页 ' + visibleItems.length + ' 项';
-        find('[data-slot="search-summary"]').textContent = idle ? '当前音源：' + (sources[s.source] ?? sources.all) : count;
+        const summary = find('[data-slot="search-summary"]');
+        const text = idle ? '当前音源：' + (sources[s.source] ?? sources.all) : count;
+        if (summary.textContent !== text) {
+            summary.textContent = text;
+            summary.animate?.({ opacity: [0.45, 1] }, 180);
+        }
         show(find('[data-action="clear"]'), !idle);
         if (idle) {
             results.replaceChildren();
+            if (returning) home.animate?.({ opacity: [0.4, 1], translate: ['-6px 0', '0 0'] }, 220);
             if (!hot) ctx.guard('render', loadHot)();
             return;
         }
         results.innerHTML = `${resultBody(s)}
             ${(s.hasMore || s.page > 1) && s.state !== 'loading' ?
-                `<div class="pagination"><md-outlined-button data-action="prev" ${s.page <= 1 ? 'disabled' : ''}>上一页</md-outlined-button>
-                第 ${esc(s.page)} 页<md-outlined-button data-action="next" ${!s.hasMore ? 'disabled' : ''}>下一页</md-outlined-button></div>` : ''}`;
+                `<div class="pagination"><md-outlined-button data-action="prev" ${s.page <= 1 ? 'disabled' : ''}>${icon('skip-back', true)}上一页</md-outlined-button>
+                第 ${esc(s.page)} 页<md-outlined-button data-action="next" ${!s.hasMore ? 'disabled' : ''}>${icon('skip-forward', true)}下一页</md-outlined-button></div>` : ''}`;
         capacity();
+        for (const node of results.querySelectorAll('.collection-hero, .pagination, .empty-state')) {
+            node.animate?.({ opacity: [0.35, 1], translate: ['0 4px', '0 0'] }, 200);
+        }
         // Offset the existing CSS keyframes without generating style attributes.
         for (const animation of results.getAnimations?.({ subtree: true }) ?? []) {
             const node = animation.effect?.target;
@@ -348,21 +403,32 @@ export function createFeature(ctx) {
         }
     }
 
-    function order(source, item, action, page) {
-        if (!item || (full() && ['append', 'append_all', 'mv_append'].includes(action))) return;
-        return commands.orderFromSource(source, item, action, page, { signal });
+    async function order(source, item, action, { page, button, recentId } = {}) {
+        const adding = ['append', 'append_all', 'mv_append'].includes(action);
+        if (!item || (full() && adding)) return;
+        const result = await commands.orderFromSource(source, item, action, page, { signal });
+        if (!adding || signal.aborted || !result || result.ok === false || result.feedback?.type === 'error') return result;
+        const current = snapshot();
+        if (result.room && (result.room.session_id !== current?.session_id || result.room.room_id !== current?.room_id)) return result;
+        // Older servers may only report an updated snapshot, with no confirmed addition.
+        const count = result.queue_result?.accepted ?? result.imported;
+        if (count != null ? count > 0 : result.added || result.feedback?.type === 'success') {
+            showAdded(button, recentId);
+        }
+        return result;
     }
 
     function replay(item, action) {
+        const recentId = keyOf(item);
         if (item.bvid) {
-            return order('bili', { ...item, picUrl: item.cover, defaultPage: item.bili_page, cid: item.bili_cid }, action);
+            return order('bili', { ...item, picUrl: item.cover, defaultPage: item.bili_page, cid: item.bili_cid }, action, { recentId });
         }
         const mode = item.source === 'ncm_mv' ? 'mv_' + action : action;
         return order('ncm', {
             kind: 'track', actions: [mode], mvId: item.id,
             sourceData: { source: 'ncm', song_id: item.song_id, title: item.title, artist: item.artist,
                 album: item.album, pic_url: item.cover, duration_ms: item.durationMs }
-        }, mode);
+        }, mode, { recentId });
     }
 
     async function recentMenu(event) {
@@ -404,11 +470,13 @@ export function createFeature(ctx) {
         const button = event.target.closest('[data-action], [data-query], [data-filter]');
         if (button?.disabled || event.target.closest('[inert]')) return;
         const s = state();
+        if (!event.detail) pulsePress(button); // Keyboard and programmatic activation.
         if (button?.dataset.query) return emit('search:submit', { source: 'ncm', query: button.dataset.query, page: 1 });
         if (button?.dataset.filter) {
             if (s.resultType !== 'aggregated') return;
             // Filter chips toggle themselves. A second click must keep one source selected.
             button.selected = true;
+            button.animate?.({ scale: [0.96, 1.02, 1] }, 220);
             activeFilter = button.dataset.filter;
             return render();
         }
@@ -423,12 +491,13 @@ export function createFeature(ctx) {
             const page = s.page + (action === 'prev' ? -1 : action === 'next' ? 1 : 0);
             return emit('search:submit', { source: s.source, query: s.query, page });
         }
+        if (action === 'play_now' || action === 'replace') pulseIcon(button, 'nudge-right');
         if (action === 'import' || action === 'replace') {
-            return order('playlist', s.playlist, action === 'replace' ? 'play_now' : 'append');
+            return order('playlist', s.playlist, action === 'replace' ? 'play_now' : 'append', { button });
         }
-        if (action === 'append_all') return order('bili', s.biliVideo, action);
+        if (action === 'append_all') return order('bili', s.biliVideo, action, { button });
         if (action === 'play_now' && s.biliVideo && button.closest('.collection-hero')) {
-            return order('bili', s.biliVideo, action, s.items.find(item => item.isDefault) ?? s.items[0]);
+            return order('bili', s.biliVideo, action, { page: s.items.find(item => item.isDefault) ?? s.items[0] });
         }
 
         const node = event.target.closest('[data-index]');
@@ -450,9 +519,10 @@ export function createFeature(ctx) {
                 !root.contains(node) || item !== currentItem()) return;
             if (action === 'pages') return emit('search:submit', { source: 'bili', query: item.bvid, page: 1 });
         }
-        if (shelf === 'hot') return order('ncm', item, action);
-        if (s.biliVideo) return order('bili', s.biliVideo, action, item);
-        return order(s.playlist ? 'playlist' : itemSource(item), item, action);
+        const addButton = node.querySelector('[data-action="append"]');
+        if (shelf === 'hot') return order('ncm', item, action, { button: addButton });
+        if (s.biliVideo) return order('bili', s.biliVideo, action, { page: item, button: addButton });
+        return order(s.playlist ? 'playlist' : itemSource(item), item, action, { button: addButton });
     }
 
     function mount() {
@@ -468,7 +538,7 @@ export function createFeature(ctx) {
                         <md-filter-chip data-filter="ncm"></md-filter-chip>
                         <md-filter-chip data-filter="bili"></md-filter-chip>
                     </md-chip-set>
-                    <md-text-button data-action="clear" hidden>返回主页</md-text-button>
+                    <md-text-button data-action="clear" hidden>${icon('x', true)}返回主页</md-text-button>
                 </div>
             </header>
             <div class="pane-scroll stage__body">
@@ -476,7 +546,7 @@ export function createFeature(ctx) {
                     <section class="home-shelf shelf" data-slot="recent-tracks"></section>
                     <section class="home-shelf shelf">
                         <header class="shelf__header"><h3 class="shelf__title">热门点歌</h3>
-                            <md-text-button data-query="热门">查看更多</md-text-button></header>
+                            <md-text-button data-action="more-hot" data-query="热门">${icon('arrow-right', true)}查看更多</md-text-button></header>
                         <div data-slot="hot-tracks"></div>
                     </section>
                 </div>
@@ -488,6 +558,13 @@ export function createFeature(ctx) {
         home = find('.discovery-home');
         recentSection = find('[data-slot="recent-tracks"]');
         results = find('.search-results');
+        signal.addEventListener('abort', () => {
+            for (const cancel of addTimers.values()) cancel();
+            addTimers.clear();
+        }, { once: true });
+        ctx.listen(root, 'pointerdown', event => {
+            if (event.button === 0) pulsePress(event.target.closest('[data-action]'));
+        });
         ctx.listen(root, 'click', click);
         ctx.listen(recentSection, 'contextmenu', recentMenu, true);
         ctx.listen(recentSection, 'keydown', event => {

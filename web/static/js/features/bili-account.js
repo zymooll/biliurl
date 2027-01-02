@@ -1,5 +1,8 @@
 import { safeImageUrl } from '../core/dom.js';
+import { pulseIcon } from '../core/icon-motion.js';
 import { createQrDisclosure } from '../shell.js';
+
+const icon = name => `<svg slot="icon" class="icon" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
 
 export function createFeature(ctx) {
     const { root, store, signal, overlays } = ctx;
@@ -15,6 +18,7 @@ export function createFeature(ctx) {
     function render() {
         const { status, user, error } = account();
         const line = find('.account-status');
+        const changed = line.dataset.account && line.dataset.account !== status;
         root.dataset.account = line.dataset.account = status;
         line.textContent = error || ({
             checking: '正在检查 B 站账号…', guest: '游客模式仍可点播，登录后可使用 1080P 和高码率。',
@@ -22,6 +26,10 @@ export function createFeature(ctx) {
         })[status];
         const row = find('.account-row');
         find('[data-logout]').hidden = row.hidden = row.inert = !user;
+        if (changed) {
+            line.animate?.({ opacity: [0.4, 1] }, 180);
+            if (user) row.animate?.({ opacity: [0, 1], translate: ['0 4px', '0 0'] }, 220);
+        }
         const img = find('img.account-row__avatar');
         find('.account-row__name').textContent = user?.name || '';
         find('.account-row__meta').textContent = user?.uid ? 'UID ' + user.uid : '';
@@ -68,7 +76,8 @@ export function createFeature(ctx) {
         }
     }
 
-    async function logout() {
+    async function logout(event) {
+        pulseIcon(event.currentTarget, 'nudge-right');
         const confirmed = await overlays.dialog.confirm({
             tone: 'danger', title: '退出哔哩哔哩', message: '确定退出服务端的哔哩哔哩账号吗？', accept: '退出', signal
         });
@@ -97,8 +106,8 @@ export function createFeature(ctx) {
             <header class="account-section__header">
                 <h2>哔哩哔哩</h2>
                 <div class="button-group">
-                    <md-text-button type="button" data-info>刷新状态</md-text-button>
-                    <md-filled-tonal-button type="button" class="button--danger" data-logout hidden>退出 B 站</md-filled-tonal-button>
+                    <md-text-button type="button" data-info>${icon('refresh-cw')}刷新状态</md-text-button>
+                    <md-filled-tonal-button type="button" class="button--danger" data-logout hidden>${icon('log-out')}退出 B 站</md-filled-tonal-button>
                 </div>
             </header>
             <p class="account-status" data-slot="account-status" role="status"></p>
@@ -115,7 +124,7 @@ export function createFeature(ctx) {
             </div>
             <div class="contextual-group">
                 <md-filled-tonal-button type="button" data-qr-trigger aria-controls="bili-qr">
-                    <svg slot="icon" class="icon" aria-hidden="true"><use href="#i-qr-code"/></svg>扫码登录
+                    ${icon('qr-code')}扫码登录
                 </md-filled-tonal-button>
                 <div class="qr-login contextual-drawer" data-slot="qr-login" id="bili-qr"
                     data-open="false" aria-hidden="true" inert></div>
@@ -135,9 +144,15 @@ export function createFeature(ctx) {
         const observer = new MutationObserver(() => drawer.setAttribute('aria-hidden', String(drawer.inert)));
         observer.observe(drawer, { attributeFilter: ['data-open'] });
         ctx.onDispose(() => observer.disconnect());
-        ctx.listen(find('[data-info]'), 'click', info);
+        ctx.listen(find('[data-info]'), 'click', event => {
+            pulseIcon(event.currentTarget, 'spin');
+            return info();
+        });
         ctx.listen(find('[data-logout]'), 'click', logout);
-        ctx.listen(find('[data-qr-trigger]'), 'click', qr.toggle);
+        ctx.listen(find('[data-qr-trigger]'), 'click', event => {
+            pulseIcon(event.currentTarget, 'pop');
+            return qr.toggle(event);
+        });
         ctx.listen(find('.account-row__avatar'), 'error', event => { event.currentTarget.hidden = true; });
         ctx.subscribe('biliAccount', s => s, ctx.requestRender);
         ctx.subscribe('shell', s => s.mode, mode => mode === 'login' ? info() : qr.close(), { immediate: true });

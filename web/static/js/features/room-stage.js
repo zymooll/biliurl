@@ -1,3 +1,5 @@
+import { morphIcon, pulseIcon } from '../core/icon-motion.js';
+
 const levels = {
     standard: '标准音质', higher: '较高音质', exhigh: '极高音质',
     lossless: '无损音质', hires: 'Hi-Res 音质'
@@ -19,9 +21,34 @@ export function createFeature(ctx) {
     const show = (node, visible) => { node.hidden = node.inert = !visible; };
     let busy = false;
     let session;
+    let roomId;
+    let copyRequest = 0;
     let cancelCopy;
     let cancelJoinFocus;
     let qualityMenu;
+
+    function setLabel(node, text, instant = false) {
+        if (node.textContent === text) return;
+        const animate = !instant && node.textContent && text;
+        node.textContent = text;
+        if (animate) node.animate?.({ opacity: [0.4, 1], translate: ['0 2px', '0 0'] }, 180);
+    }
+
+    function resetCopy(instant = false) {
+        cancelCopy?.();
+        cancelCopy = undefined;
+        const button = find('[data-action="copy"]');
+        if (button?.dataset.iconState !== 'success') return;
+        delete button.dataset.iconState;
+        morphIcon(button, 'copy', { preset: 'copy', slot: 'icon', instant });
+        setLabel(slot('copy-text'), '复制房间号', instant);
+    }
+
+    function discardCopy() {
+        // An outstanding clipboard write can finish after a room change or pagehide.
+        copyRequest++;
+        resetCopy(true);
+    }
 
     // These layers stay mounted throughout both directions of the CSS transition.
     function activate(node, active) {
@@ -34,6 +61,7 @@ export function createFeature(ctx) {
         const input = find('#room-join-code');
         cancelJoinFocus?.();
         bar.dataset.joining = String(joining);
+        find('[data-action="join-open"]').setAttribute('aria-expanded', String(joining));
         activate(slot('setup-buttons'), !joining);
         activate(find('#room-join-form'), joining);
         input.setCustomValidity('');
@@ -131,7 +159,7 @@ export function createFeature(ctx) {
         show(slot('room-message'), !!message);
         const label = slot('sync-status');
         label.dataset.sync = sync;
-        label.textContent = syncLabels[sync];
+        setLabel(label, syncLabels[sync]);
         slot('sync-error').textContent = syncError || '';
         show(slot('sync-error'), !!syncError);
         show(label, sync !== 'idle');
@@ -143,25 +171,26 @@ export function createFeature(ctx) {
         }
         if (find('#room-name') !== root.ownerDocument.activeElement) find('#room-name').value = prefs.username;
         renderPool();
-        if (session !== room?.session_id) {
+        if (session !== room?.session_id || roomId !== room?.room_id) {
             session = room?.session_id;
+            roomId = room?.room_id;
             qualityMenu?.abort();
             setBinding(false, false);
             setJoining(false, false);
-            cancelCopy?.();
-            slot('copy-text').textContent = '复制房间号';
+            discardCopy();
         }
         const code = slot('room-code');
-        code.textContent = code.dataset.roomCode = room?.room_code ?? '';
+        code.dataset.roomCode = room?.room_code ?? '';
+        setLabel(code, code.dataset.roomCode);
         if (!room) return;
         slot('room-connection').dataset.connection = connection;
-        slot('room-connection').textContent = connections[connection];
+        setLabel(slot('room-connection'), connections[connection]);
         slot('room-user').dataset.user = room.username ? 'bound' : 'anonymous';
-        slot('room-user').textContent = room.username ? '用户 ' + room.username : '匿名临时房间';
-        slot('bind-label').textContent = room.username ? '切换用户' : '绑定用户';
+        setLabel(slot('room-user'), room.username ? '用户 ' + room.username : '匿名临时房间');
+        setLabel(slot('bind-label'), room.username ? '切换用户' : '绑定用户');
         const level = room.audio_level ?? 'standard';
         slot('quality').dataset.level = level;
-        slot('quality-label').textContent = levels[level] || level;
+        setLabel(slot('quality-label'), levels[level] || level);
         slot('slots').textContent = [['通信', room.comm_slot], ['音频', room.audio_slot], ['封面', room.cover_slot]]
             .map(([name, id]) => name + (id != null && id >= 0 ? ' #' + id : '未分配')).join(' · ');
         tick();
@@ -183,22 +212,38 @@ export function createFeature(ctx) {
         if (!button || button.disabled || button.closest('[inert]')) return;
         switch (button.dataset.action) {
             case 'create': return find('[data-form="create"]').requestSubmit();
-            case 'join-open': return setJoining(true);
-            case 'join-cancel': return setJoining(false);
+            case 'join-open':
+                pulseIcon(button, 'nudge-right');
+                return setJoining(true);
             case 'quality': return chooseQuality(button);
-            case 'bind': return setBinding(slot('room-bind').dataset.open !== 'true');
-            case 'cancel': return setBinding(false);
-            case 'refresh': return service.refreshRoom();
-            case 'pool': return service.refreshPool();
-            case 'reopen': return perform(() => service.reopenRoom({ signal: ctx.signal }));
-            case 'switch': return perform(() => service.switchRoom({ signal: ctx.signal }));
-            case 'close': return perform(() => service.closeRoom({ signal: ctx.signal }));
+            case 'bind':
+                pulseIcon(button, 'pop');
+                return setBinding(slot('room-bind').dataset.open !== 'true');
+            case 'join-cancel':
+            case 'cancel':
+                button.animate?.({ scale: [0.94, 1] }, 160);
+                return button.dataset.action === 'join-cancel' ? setJoining(false) : setBinding(false);
+            case 'refresh':
+            case 'pool':
+                pulseIcon(button, 'spin');
+                return button.dataset.action === 'pool' ? service.refreshPool() : service.refreshRoom();
+            case 'reopen':
+                pulseIcon(button, 'spin');
+                return perform(() => service.reopenRoom({ signal: ctx.signal }));
+            case 'switch':
+                pulseIcon(button, 'nudge-right');
+                return perform(() => service.switchRoom({ signal: ctx.signal }));
+            case 'close':
+                pulseIcon(button, 'pop');
+                return perform(() => service.closeRoom({ signal: ctx.signal }));
             case 'copy': {
-                const original = session;
-                if (await service.copyRoomCode() && !ctx.signal.aborted && session === original) {
+                const request = ++copyRequest;
+                if (await service.copyRoomCode() && !ctx.signal.aborted && request === copyRequest) {
                     cancelCopy?.();
-                    slot('copy-text').textContent = '已复制';
-                    cancelCopy = ctx.timeout(() => { slot('copy-text').textContent = '复制房间号'; }, 1600);
+                    morphIcon(button, 'check', { preset: 'copy', slot: 'icon' });
+                    button.dataset.iconState = 'success';
+                    setLabel(slot('copy-text'), '已复制');
+                    cancelCopy = ctx.timeout(resetCopy, 1800);
                 }
             }
         }
@@ -210,6 +255,7 @@ export function createFeature(ctx) {
         const kind = event.target.dataset.form;
         if (kind === 'create') {
             if (slot('setup-action-bar').dataset.joining === 'true') return find('#room-join-code').focus();
+            pulseIcon(find('[data-action="create"]'), 'pop');
             const username = find('#room-name').value;
             return perform(() => service.createRoom({ username, audioLevel: 'standard' }, { signal: ctx.signal }));
         }
@@ -220,11 +266,13 @@ export function createFeature(ctx) {
                 input.setCustomValidity('请输入 4 位数字房间号');
                 return input.reportValidity();
             }
+            pulseIcon(event.target.querySelector('[type="submit"]'), 'nudge-right');
             const joined = await perform(() => service.joinRoom(input.value, { signal: ctx.signal }));
             if (!ctx.signal.aborted && !joined) input.focus();
         } else if (kind === 'bind') {
             const input = find('#room-bind-name');
             if (!input.value.trim()) return input.focus();
+            pulseIcon(event.target.querySelector('[type="submit"]'), 'pop');
             const bound = await perform(() => service.bindUser(input.value, { signal: ctx.signal }));
             if (ctx.signal.aborted || slot('room-bind').inert) return;
             if (bound) setBinding(false);
@@ -249,12 +297,12 @@ export function createFeature(ctx) {
               </form>
               <div class="room-setup__action-bar" data-slot="setup-action-bar" data-joining="false">
                 <div class="room-setup__buttons" data-slot="setup-buttons">
-                  <md-filled-button type="button" class="room-setup__create" data-action="create">创建</md-filled-button>
-                  <md-filled-tonal-button type="button" class="room-setup__join" data-action="join-open">加入</md-filled-tonal-button>
+                  <md-filled-button type="button" class="room-setup__create" data-action="create">${icon('plus')}创建</md-filled-button>
+                  <md-filled-tonal-button type="button" class="room-setup__join" data-action="join-open" aria-controls="room-join-form" aria-expanded="false">${icon('arrow-right')}加入</md-filled-tonal-button>
                 </div>
                 <form class="room-join-expand" id="room-join-form" data-form="join" inert aria-hidden="true">
                   <input id="room-join-code" class="room-join-expand__input" type="text" inputmode="numeric" maxlength="4" placeholder="4位房号" aria-label="4位房间号" autocomplete="off" required>
-                  <md-filled-button type="submit" class="room-join-expand__submit">加入</md-filled-button>
+                  <md-filled-button type="submit" class="room-join-expand__submit">${icon('arrow-right')}加入</md-filled-button>
                   <md-text-button type="button" class="room-join-expand__cancel" data-action="join-cancel">取消</md-text-button>
                 </form>
               </div>
@@ -277,7 +325,7 @@ export function createFeature(ctx) {
                   <md-ripple></md-ripple>
                   <md-focus-ring></md-focus-ring>
                   <span data-slot="quality-label">标准音质</span>
-                  <svg class="icon room-quality-trigger__arrow" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                  <svg class="icon room-quality-trigger__arrow" aria-hidden="true" focusable="false"><use href="#i-chevron-down"/></svg>
                 </button>
                 <span class="room-summary__detail" data-slot="slots"></span>
               </div>
@@ -285,15 +333,15 @@ export function createFeature(ctx) {
                 <md-filled-tonal-button type="button" data-action="bind" aria-expanded="false" aria-controls="room-bind-content">
                   ${icon('users')}<span data-slot="bind-label"></span>
                 </md-filled-tonal-button>
-                <md-filled-tonal-button type="button" data-action="reopen">重新开放认领</md-filled-tonal-button>
-                <md-outlined-button type="button" data-action="switch">换房</md-outlined-button>
-                <md-filled-tonal-button type="button" class="button--danger" data-action="close">关闭房间</md-filled-tonal-button>
+                <md-filled-tonal-button type="button" data-action="reopen">${icon('refresh-cw')}重新开放认领</md-filled-tonal-button>
+                <md-outlined-button type="button" data-action="switch">${icon('arrow-right')}换房</md-outlined-button>
+                <md-filled-tonal-button type="button" class="button--danger" data-action="close">${icon('x')}关闭房间</md-filled-tonal-button>
                 <div class="room-bind contextual-popover" id="room-bind-content" data-slot="room-bind" data-open="false" inert aria-hidden="true">
                   <span class="contextual-popover__caret" aria-hidden="true"></span>
                   <form class="room-bind__inner" id="room-bind-form" data-form="bind">
                     <md-outlined-text-field id="room-bind-name" label="要绑定的用户名" maxlength="32" required></md-outlined-text-field>
                     <div class="room-bind__actions">
-                      <md-filled-button type="submit">确认绑定</md-filled-button>
+                      <md-filled-button type="submit">${icon('check')}确认绑定</md-filled-button>
                       <md-text-button type="button" data-action="cancel">取消</md-text-button>
                     </div>
                   </form>
@@ -301,7 +349,7 @@ export function createFeature(ctx) {
               </div>
             </div>
             <p class="field__error" data-slot="sync-error" role="alert" hidden></p>
-            <md-text-button type="button" data-action="refresh">重试同步</md-text-button>
+            <md-text-button type="button" data-action="refresh">${icon('refresh-cw')}重试同步</md-text-button>
             <section class="pool-status" data-slot="pool-status" aria-label="资源池统计">
               <dl data-slot="pool-stats" data-numeric hidden>
                 <dt>活跃房间</dt><dd data-slot="pool-rooms"></dd>
@@ -309,7 +357,7 @@ export function createFeature(ctx) {
                 <dt>封面池</dt><dd data-slot="pool-covers"></dd>
               </dl>
               <p data-slot="pool-message"></p>
-              <md-text-button type="button" data-action="pool">重试</md-text-button>
+              <md-text-button type="button" data-action="pool">${icon('refresh-cw')}重试</md-text-button>
             </section>
           </div>
         </section>`;
@@ -337,6 +385,8 @@ export function createFeature(ctx) {
             if (!event.repeat && !event.target.disabled) event.target.closest('form').requestSubmit();
         });
         const doc = root.ownerDocument;
+        ctx.listen(doc.defaultView, 'pagehide', discardCopy);
+        ctx.signal.addEventListener('abort', discardCopy, { once: true });
         ctx.listen(doc, 'click', event => {
             const panel = slot('room-bind');
             if (panel.inert || busy) return;

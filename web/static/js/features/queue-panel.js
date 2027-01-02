@@ -1,4 +1,5 @@
 import { patchKeyedList } from '../core/dom.js';
+import { pulseIcon } from '../core/icon-motion.js';
 import { flip, cancelMotion } from '../core/motion.js';
 
 const icon = id => `<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-${id}"></use></svg>`;
@@ -94,7 +95,7 @@ export function createFeature(ctx) {
             <span class="media-row__index" data-numeric></span>
             <span class="media-row__cover"></span>
             <span class="media-row__body">
-                <span class="media-row__title"></span><span class="media-row__meta"></span>
+                <span class="media-row__title">${icon('play')} <span></span></span><span class="media-row__meta"></span>
                 <span class="media-row__badges"></span>
             </span>
             <md-ripple></md-ripple>
@@ -133,9 +134,15 @@ export function createFeature(ctx) {
                 idx.textContent = index + 1;
                 thumbnail(art, item);
                 jump.setAttribute('aria-label', '跳播 ' + title(item));
-                body.children[0].textContent = body.children[0].title = title(item);
+                const heading = body.children[0];
+                heading.lastElementChild.textContent = heading.title = title(item);
                 body.children[1].textContent = [item.artist, duration(item.duration_ms)].filter(Boolean).join(' · ');
-                if (fresh || changed) body.children[2].innerHTML = badges(item, badge);
+                if (fresh || changed) {
+                    const labels = body.children[2];
+                    labels.innerHTML = badges(item, badge);
+                    // Keep the row transform available for FLIP, even on playback-only updates.
+                    if (!fresh && visible()) labels.animate?.({ opacity: [0.45, 1], translate: ['0 2px', '0 0'] }, 180);
+                }
             };
             const diff = () => patchKeyedList(list, display, { key: r => r.key, create, update });
             if (motion) return flip(list, diff, { duration: 380, signal });
@@ -182,7 +189,12 @@ export function createFeature(ctx) {
         const queue = find('.queue');
         const full = rows.length >= 500;
         find('[data-queue-rev]').textContent = 'rev ' + (room?.rev ?? 0);
-        find('[data-queue-count]').textContent = rows.length + ' / 500';
+        const count = find('[data-queue-count]');
+        const total = rows.length + ' / 500';
+        if (count.textContent !== total) {
+            count.textContent = total;
+            if (same && visible()) count.animate?.({ scale: [0.96, 1.04, 1] }, 220);
+        }
         queue.dataset.hasItems = String(rows.length > 0);
         queue.dataset.capacity = full ? 'full' : 'available';
         const limit = find('[data-queue-limit]');
@@ -205,7 +217,10 @@ export function createFeature(ctx) {
         const key = row.dataset.key;
         let index = rows.findIndex(r => r.key === key);
         if (index < 0) return;
-        if (action === 'jump') return commands.jump(index, { signal });
+        if (action === 'jump') {
+            pulseIcon(button.querySelector('.media-row__title .icon'), 'nudge-right');
+            return commands.jump(index, { signal });
+        }
         if (action !== 'more') return;
         const selection = await ctx.overlays.popover.open(button, [
             { id: 'pin', icon: 'arrow-up-to-line', label: '置顶', disabled: !index },

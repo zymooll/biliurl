@@ -1,4 +1,13 @@
 import { element } from './dom.js';
+import { morphIcon, pulseIcon } from './icon-motion.js';
+
+const menuPulses = {
+    'arrow-up-to-line': 'nudge-up', 'arrow-up': 'nudge-up', 'arrow-down': 'nudge-down',
+    'trash-2': 'trash', play: 'nudge-right', 'skip-forward': 'nudge-right', video: 'nudge-right'
+};
+const toastIcons = {
+    loading: 'loader-circle', success: 'check', error: 'circle-alert', warning: 'circle-alert', info: 'lightbulb'
+};
 
 // Animate the whole dialog around its center. Slotted content moves with it.
 function dialogOpenAnimation() {
@@ -114,24 +123,44 @@ export function createOverlays({ root = document.body } = {}) {
                 if (focus?.isConnected) focus.focus({ preventScroll: true });
             });
             const options = { signal: owner.signal };
-            no.addEventListener('click', () => dialog.close('cancel'), options);
-            yes.addEventListener('click', () => dialog.close('accept'), options);
+            for (const button of [no, yes]) {
+                button.addEventListener('click', () => {
+                    button.animate?.({ scale: [0.95, 1] }, 160);
+                    dialog.close(button === yes ? 'accept' : 'cancel');
+                }, options);
+            }
             dialog.addEventListener('closed', () => owner.close({ accepted: dialog.returnValue === 'accept' }), options);
             showSurface(dialog, owner);
         });
     }
 
-    function menuIcon(name, slot) {
+    function svgIcon(name) {
         const ns = 'http://www.w3.org/2000/svg';
         const svg = doc.createElementNS(ns, 'svg');
-        svg.setAttribute('slot', slot);
-        svg.setAttribute('class', slot === 'end' ? 'icon popover-menu__check' : 'icon');
+        svg.setAttribute('class', 'icon');
         svg.setAttribute('aria-hidden', 'true');
         svg.setAttribute('focusable', 'false');
         const use = doc.createElementNS(ns, 'use');
         use.setAttribute('href', '#i-' + name);
         svg.append(use);
         return svg;
+    }
+
+    function menuIcon(name, slot) {
+        const svg = svgIcon(name);
+        svg.setAttribute('slot', slot);
+        svg.classList.add('popover-menu__icon');
+        if (slot === 'end') svg.classList.add('popover-menu__check');
+        return svg;
+    }
+
+    function toastButton(className, name, label) {
+        const button = make('md-text-button', className);
+        button.type = 'button';
+        const icon = svgIcon(name);
+        icon.setAttribute('slot', 'icon');
+        button.append(icon, make('span', 'toast__button-label', label));
+        return button;
     }
 
     function pointAnchor(menu, { x, y }) {
@@ -196,18 +225,22 @@ export function createOverlays({ root = document.body } = {}) {
                     item.setAttribute('aria-current', 'true');
                     item.append(menuIcon('check', 'end'));
                 }
-                // Capture the selection as the menu starts closing.
+                // Both selection paths must pulse before the menu leaves the DOM.
+                const select = () => {
+                    if (item.disabled || selected !== undefined) return;
+                    selected = action.id;
+                    const icon = item.querySelector('.popover-menu__icon');
+                    if (icon) pulseIcon(icon, menuPulses[action.icon] ?? 'pop');
+                };
                 item.addEventListener('close-menu', event => {
                     const { kind, key } = event.detail.reason;
-                    if (!item.disabled && (kind === 'click-selection' ||
-                        (kind === 'keydown' && (key === 'Enter' || key === 'Space')))) {
-                        selected = action.id;
-                    }
+                    if (kind === 'click-selection' ||
+                        (kind === 'keydown' && (key === 'Enter' || key === 'Space'))) select();
                 }, options);
                 // A direct host click bypasses the menu item's internal control.
                 item.addEventListener('click', event => {
                     if (item.disabled || event.composedPath()[0] !== item) return;
-                    selected = action.id;
+                    select();
                     menu.close();
                 }, options);
                 menu.append(item);
@@ -234,8 +267,12 @@ export function createOverlays({ root = document.body } = {}) {
 
     function update(id, message, type = 'loading') {
         const item = toasts.get(id);
-        if (!item) return;
+        if (!item || item.node.dataset.state === 'closing') return;
         clearTimeout(item.timer);
+        if (item.node.dataset.state && item.node.dataset.state !== type) {
+            morphIcon(item.icon, toastIcons[type] ?? toastIcons.info, { preset: 'pop' });
+            if (!item.body.hidden) item.body.animate?.({ opacity: [0.5, 1] }, 180);
+        }
         item.node.dataset.state = type;
         item.body.textContent = message;
         item.progress.hidden = type !== 'loading';
@@ -248,9 +285,13 @@ export function createOverlays({ root = document.body } = {}) {
         const node = make('section', 'toast');
         node.setAttribute('role', 'status');
         const header = make('header', 'toast__header', '状态通知');
-        const minimize = make('md-text-button', 'toast__minimize', '收起');
-        const dismiss = make('md-text-button', 'toast__dismiss', '关闭');
-        minimize.type = dismiss.type = 'button';
+        const icon = make('span', 'toast__icon');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.append(svgIcon(toastIcons[type] ?? toastIcons.info));
+        header.prepend(icon);
+        const minimize = toastButton('toast__minimize', 'minus', '收起');
+        const dismiss = toastButton('toast__dismiss', 'x', '关闭');
+        minimize.setAttribute('aria-expanded', 'true');
         header.append(minimize, dismiss);
         const body = make('p', 'toast__body');
         const progress = make('md-linear-progress', 'toast__progress');
@@ -261,16 +302,24 @@ export function createOverlays({ root = document.body } = {}) {
             clearTimeout(toasts.get(id)?.timer);
             toasts.delete(id);
         }, { animated: true });
-        toasts.set(id, { node, body, progress, close: owner.close });
-        dismiss.addEventListener('click', owner.close);
+        toasts.set(id, { node, icon, body, progress, close: owner.close });
+        dismiss.addEventListener('click', () => {
+            pulseIcon(dismiss, 'pop');
+            owner.close();
+        }, { signal: owner.signal });
         minimize.addEventListener('click', () => {
             const collapsed = node.classList.toggle('is-minimized');
-            minimize.textContent = collapsed ? '展开' : '收起';
+            minimize.setAttribute('aria-expanded', String(!collapsed));
+            morphIcon(minimize, collapsed ? 'plus' : 'minus', { preset: 'pop', slot: 'icon' });
+            const label = minimize.querySelector('.toast__button-label');
+            label.textContent = collapsed ? '展开' : '收起';
+            label.animate?.({ opacity: [0.4, 1] }, 160);
             body.hidden = collapsed;
-        });
+            if (!collapsed) body.animate?.({ opacity: [0, 1], translate: ['0 -3px', '0 0'] }, 180);
+        }, { signal: owner.signal });
         let offset;
         header.addEventListener('pointerdown', event => {
-            if (event.target !== header) return;
+            if (event.target !== header && !icon.contains(event.target)) return;
             const rect = node.getBoundingClientRect();
             offset = [event.clientX - rect.left, event.clientY - rect.top];
             header.setPointerCapture(event.pointerId);
