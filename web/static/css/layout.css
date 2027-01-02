@@ -109,7 +109,14 @@ body { background-color: var(--canvas); }
 .player-bar__start { gap: 12px; }
 .player-bar__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .player-bar__heading .badge { flex: none; }
-.player-bar__center { text-align: center; }
+.player-bar__center {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-content: center;
+    row-gap: 4px;
+    text-align: center;
+}
 .playback-controls { justify-content: center; gap: clamp(2px, .6vw, 10px); }
 
 @media (min-width: 1100px) {
@@ -181,10 +188,10 @@ body { background-color: var(--canvas); }
     /* Reflow the same seven controls below the title. Keep both drawers accessible. */
     .player-bar {
         grid-template-columns: var(--player-cover-size) minmax(220px, 1fr) auto;
-        grid-template-rows: 20px 44px 16px;
+        grid-template-rows: 16px 44px 16px;
         align-content: center;
         padding-inline: 4px;
-        gap: 0;
+        gap: 3px 0;
     }
     .player-bar__start, .player-bar__center { display: contents; }
     .player-bar__cover { grid-area: 1 / 1 / 4 / 2; }
@@ -205,7 +212,7 @@ body { background-color: var(--canvas); }
 @media (width < 480px), (720px <= width < 840px) {
     /* The inner button inherits the gap even when the label slot is empty. */
     .top-bar__login { min-inline-size: var(--size-touch); gap: 0; }
-    .top-bar__login span { display: none; }
+    .top-bar__login span:not(.icon-morph) { display: none; }
 }
 @media (width < 390px) {
     .player-bar { grid-template-columns: 0 minmax(220px, 1fr) auto; }

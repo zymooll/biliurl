@@ -126,6 +126,17 @@ summary::-webkit-details-marker { display: none; }
     stroke-linecap: round;
     stroke-linejoin: round;
     pointer-events: none;
+    transform-origin: center;
+    vertical-align: middle;
+    line-height: 0;
+}
+/* The morph wrapper handles interaction. Its SVG layers are animated by WAAPI. */
+.icon:not(.icon-morph__layer) {
+    transition: transform var(--icon-transform-duration, 240ms) var(--ease-spring-spatial),
+        opacity 180ms var(--ease-standard),
+        color 180ms var(--ease-standard),
+        fill 180ms var(--ease-standard);
+    will-change: transform;
 }
 .icon--sm { --icon-size: var(--size-icon-sm); }
 .icon--lg { --icon-size: var(--size-icon-lg); }

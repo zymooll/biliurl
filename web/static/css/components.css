@@ -85,27 +85,138 @@
     text-overflow: ellipsis;
 }
 
-/* Material Web paints its surfaces and state layers inside the shadow root. */
+/* Material paints inside the shadow root. Interpolate the colors passed to it. */
+@property --button-surface {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: transparent;
+}
+@property --button-ink {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: currentColor;
+}
+:where(md-filled-button, md-filled-tonal-button, md-outlined-button, md-text-button,
+    md-icon-button, md-filled-icon-button, md-filled-tonal-icon-button, md-outlined-icon-button, md-filter-chip) {
+    --button-transition: var(--state-transition),
+        --button-surface var(--duration-sm) var(--ease-standard),
+        --button-ink var(--duration-sm) var(--ease-standard),
+        border-radius var(--duration-md) var(--ease-spring-spatial),
+        scale var(--duration-sm) var(--ease-spring-fast);
+    transition: var(--button-transition);
+    transform-origin: center;
+    vertical-align: middle;
+
+    &:active:where(:not(:disabled, [disabled], [soft-disabled], [aria-disabled="true"], [data-aria-disabled="true"],
+        [aria-busy="true"], [data-aria-busy="true"], [aria-busy="true"] *, [data-aria-busy="true"] *)) {
+        scale: .96;
+    }
+}
+
+/* Center the icon and label together, including in compact room actions. */
+md-filled-button {
+    --md-filled-button-with-leading-icon-leading-space: var(--button-icon-inset, 16px);
+    --md-filled-button-with-leading-icon-trailing-space: var(--button-icon-inset, 16px);
+    --button-surface: var(--md-sys-color-primary);
+    --button-ink: var(--md-sys-color-on-primary);
+    --md-filled-button-container-color: var(--button-surface);
+    --md-filled-button-label-text-color: var(--button-ink);
+}
+md-filled-tonal-button {
+    --md-filled-tonal-button-with-leading-icon-leading-space: var(--button-icon-inset, 16px);
+    --md-filled-tonal-button-with-leading-icon-trailing-space: var(--button-icon-inset, 16px);
+    --button-surface: var(--md-sys-color-secondary-container);
+    --button-ink: var(--md-sys-color-on-secondary-container);
+    --md-filled-tonal-button-container-color: var(--button-surface);
+    --md-filled-tonal-button-label-text-color: var(--button-ink);
+    --md-filled-tonal-button-hover-label-text-color: var(--button-ink);
+    --md-filled-tonal-button-focus-label-text-color: var(--button-ink);
+    --md-filled-tonal-button-pressed-label-text-color: var(--button-ink);
+    --md-filled-tonal-button-icon-color: var(--button-ink);
+}
+md-outlined-button {
+    --md-outlined-button-with-leading-icon-leading-space: var(--button-icon-inset, 16px);
+    --md-outlined-button-with-leading-icon-trailing-space: var(--button-icon-inset, 16px);
+    --button-ink: var(--md-sys-color-primary);
+    --md-outlined-button-label-text-color: var(--button-ink);
+}
+md-text-button {
+    --md-text-button-with-leading-icon-leading-space: var(--button-icon-inset, 12px);
+    --md-text-button-with-leading-icon-trailing-space: var(--button-icon-inset, 12px);
+    --button-ink: var(--md-sys-color-primary);
+    --md-text-button-label-text-color: var(--button-ink);
+}
 md-filled-tonal-button.button--danger,
 md-filled-tonal-button:is(.button--danger) {
-    --md-filled-tonal-button-container-color: var(--md-sys-color-error-container);
-    --md-filled-tonal-button-label-text-color: var(--md-sys-color-on-error-container);
     --md-sys-color-secondary-container: var(--md-sys-color-error-container);
     --md-sys-color-on-secondary-container: var(--md-sys-color-on-error-container);
 }
 md-filled-button.button--danger {
-    --md-filled-button-container-color: var(--md-sys-color-error);
-    --md-filled-button-label-text-color: var(--md-sys-color-on-error);
     --md-sys-color-primary: var(--md-sys-color-error);
     --md-sys-color-on-primary: var(--md-sys-color-on-error);
 }
 /* Keep the host transparent without clipping the expanded touch target or focus ring. */
-md-icon-button, md-filled-icon-button, md-filled-tonal-icon-button {
+md-icon-button, md-filled-icon-button, md-filled-tonal-icon-button, md-outlined-icon-button {
     background: transparent;
     border: 0;
     border-radius: 50%;
     box-shadow: none;
 }
+md-filled-icon-button {
+    --button-surface: var(--md-sys-color-primary);
+    --md-filled-icon-button-container-color: var(--button-surface);
+}
+:where(md-icon-button, md-filled-icon-button, md-filled-tonal-icon-button, md-outlined-icon-button) > .icon {
+    display: inline-grid;
+    place-items: center;
+}
+
+/* Keep a single, fixed slot while both SVG layers are present. */
+.icon-morph {
+    display: inline-grid;
+    place-items: center;
+    inline-size: var(--icon-size, 20px);
+    block-size: var(--icon-size, 20px);
+    position: relative;
+    flex-shrink: 0;
+    line-height: 0;
+    overflow: visible;
+}
+.icon-morph > :is(.icon-morph__layer, svg) {
+    display: block;
+    grid-area: 1 / 1;
+    inline-size: 100%;
+    block-size: 100%;
+    transition: none;
+}
+
+/* Resolve interaction on the control, then move only its direct icon. */
+:where(button, a[href], [role="button"], md-icon-button, md-filled-icon-button,
+    md-filled-tonal-icon-button, md-outlined-icon-button, md-filled-button,
+    md-filled-tonal-button, md-outlined-button, md-text-button, md-menu-item) {
+    --icon-hover: scale(1.08);
+    --icon-press: scale(.92);
+    --icon-rest: none;
+    --icon-transform: var(--icon-rest);
+
+    @media (hover: hover) and (pointer: fine) {
+        &:hover { --icon-transform: var(--icon-hover); }
+    }
+    /* Focus can land inside a shadow button. Ignore touch browsers' emulated hover. */
+    &:focus-visible, &:where(:not(button, a, :hover)):focus-within { --icon-transform: var(--icon-hover); }
+    &:active { --icon-transform: var(--icon-press); }
+
+    &:where(:not(:disabled, [disabled], [soft-disabled], [aria-disabled="true"], [data-aria-disabled="true"],
+        [aria-busy="true"], [data-aria-busy="true"], [aria-busy="true"] *, [data-aria-busy="true"] *,
+        .module-error-card[data-state="retrying"] *))
+        > :where(.icon, .brand-mark, .brand__mark, .brand-button__logo, .popover-menu__icon):not(
+            .icon-morph__layer, .loader, .spinner, .status-spinner, [data-icon="loader-circle"],
+            [aria-busy="true"], .room-quality-trigger__arrow, .disclosure__chevron, .popover-menu__check) {
+        transform: var(--icon-transform);
+    }
+}
+[data-icon-state="success"] > .icon { color: var(--success); }
+
 md-filled-icon-button:is(.playback-controls__primary, .collection-hero__play, .track-card__play) {
     flex: none;
     inline-size: var(--play-size);
@@ -127,13 +238,14 @@ md-filled-icon-button:is(.playback-controls__primary, .collection-hero__play, .t
 md-filled-icon-button.playback-controls__primary {
     --play-size: 44px;
     --icon-size: 24px;
+    --icon-hover: scale(1.06);
     --playback-radius: min(var(--md-filled-icon-button-container-shape), var(--play-size) / 2);
     --md-filled-icon-button-container-shape-start-start: var(--playback-radius);
     --md-filled-icon-button-container-shape-start-end: var(--playback-radius);
     --md-filled-icon-button-container-shape-end-start: var(--playback-radius);
     --md-filled-icon-button-container-shape-end-end: var(--playback-radius);
     border-radius: var(--playback-radius);
-    transition: --playback-radius var(--duration-panel) var(--ease-expressive);
+    transition: var(--button-transition), --playback-radius var(--duration-panel) var(--ease-expressive);
 }
 md-filled-icon-button.playback-controls__primary.is-playing { --md-filled-icon-button-container-shape: 14px; }
 md-filled-icon-button.collection-hero__play { --play-size: 52px; --icon-size: 24px; }
@@ -229,9 +341,39 @@ body > .theme-toggle svg { inline-size: 20px; block-size: 20px; }
 button:enabled:not(:has(> md-ripple)):active { transform: scale(.96); }
 button:has(> md-ripple) { position: relative; }
 button > :is(md-ripple, md-focus-ring) { border-radius: inherit; }
-md-chip-set.login-methods {
-    --md-filter-chip-leading-space: 10px;
-    --md-filter-chip-trailing-space: 10px;
+/* Share the checkmark's space between the two insets while it is hidden. */
+@property --chip-progress {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 0;
+}
+md-filter-chip {
+    --chip-progress: 0;
+    --chip-half: calc((var(--chip-size, 18px) + var(--chip-gap, 8px)) / 2);
+    /* Round the animated lengths before splitting them to keep the total width fixed. */
+    --md-filter-chip-icon-size: round(nearest, var(--chip-size, 18px) * var(--chip-progress), .125px);
+    --md-filter-chip-icon-label-space: round(nearest, var(--chip-gap, 8px) * var(--chip-progress), .125px);
+    --chip-offset: calc((var(--md-filter-chip-icon-size) + var(--md-filter-chip-icon-label-space)) / 2);
+    --md-filter-chip-leading-space: calc(var(--chip-inset, 6px) + var(--chip-half) + var(--chip-offset));
+    --md-filter-chip-trailing-space: calc(var(--chip-inset, 6px) + var(--chip-half) - var(--chip-offset));
+    --md-filter-chip-with-leading-icon-leading-space: var(--md-filter-chip-trailing-space);
+    --md-filter-chip-selected-container-color: transparent;
+    --button-ink: var(--muted);
+    --md-filter-chip-label-text-color: var(--button-ink);
+    --md-filter-chip-hover-label-text-color: var(--button-ink);
+    --md-filter-chip-focus-label-text-color: var(--button-ink);
+    --md-filter-chip-pressed-label-text-color: var(--button-ink);
+    --md-filter-chip-selected-label-text-color: var(--button-ink);
+    --md-filter-chip-selected-hover-label-text-color: var(--button-ink);
+    --md-filter-chip-selected-focus-label-text-color: var(--button-ink);
+    --md-filter-chip-selected-pressed-label-text-color: var(--button-ink);
+    transition: var(--button-transition), --chip-progress var(--duration-sm) var(--ease-standard);
+}
+md-filter-chip:is([selected], :has(> [slot="icon"])) { --chip-progress: 1; }
+md-filter-chip > .icon { --icon-size: var(--chip-size, 18px); }
+md-filter-chip[selected]:not([disabled]) {
+    --button-ink: var(--on-tone);
+    background-color: var(--tone);
 }
 
 .badge {
@@ -266,7 +408,7 @@ md-chip-set.login-methods {
     letter-spacing: -.04em;
     white-space: nowrap;
 }
-.brand-mark, .brand-button__logo {
+.brand-mark, .brand__mark, .brand-button__logo {
     flex: none;
     display: inline-grid;
     place-items: center;
@@ -276,19 +418,31 @@ md-chip-set.login-methods {
     border-radius: 12px;
     color: var(--md-sys-color-on-primary-container);
     background: var(--md-sys-color-primary-container);
+    transform-origin: center;
+    transition: transform 240ms var(--ease-spring-spatial), var(--state-transition);
+}
+.top-bar__brand button, .brand-button {
+    --icon-hover: scale(1.06) rotate(-4deg);
+    --icon-press: scale(.94);
+}
+[data-shell-action="theme"] {
+    --icon-hover: rotate(15deg) scale(1.08);
+    --icon-press: scale(.9);
 }
 .top-bar__login {
+    --icon-hover: translateY(-1.5px) rotate(-5deg);
     white-space: nowrap;
-    --md-filled-tonal-button-with-leading-icon-leading-space: 12px;
-    --md-filled-tonal-button-with-leading-icon-trailing-space: 12px;
+    --button-icon-inset: 12px;
     --md-filled-tonal-button-label-text-size: .8125rem;
 }
-.top-bar__login:not([aria-current="page"]), .queue-toggle[aria-expanded="false"] {
-    --md-filled-tonal-button-container-color: var(--raised);
-    --md-filled-tonal-button-label-text-color: var(--muted);
-    --md-filled-tonal-button-icon-color: var(--muted);
+/* Upgraded Material hosts delegate ARIA to their internal button. */
+.top-bar__login:not([aria-current="page"], [data-aria-current="page"]),
+.queue-toggle:is([aria-expanded="false"], [data-aria-expanded="false"]) {
+    --button-surface: var(--raised);
+    --button-ink: var(--muted);
 }
-.top-bar__login .icon { --icon-size: 17px; }
+.top-bar__login > .icon { --icon-size: 17px; }
+.top-bar__login[data-icon-state="unlocked"] > .icon { color: var(--brand); }
 .global-search {
     gap: 4px;
     padding-inline: 4px;
@@ -301,6 +455,12 @@ md-chip-set.login-methods {
     outline: 2px solid var(--brand);
     outline-offset: 2px;
 }
+.global-search:focus-within:not([aria-busy="true"])
+    .global-search__icon:not([aria-busy="true"], [data-aria-busy="true"], [disabled], [aria-disabled="true"], [data-aria-disabled="true"]) {
+    --icon-rest: scale(1.1) rotate(-8deg);
+    --icon-hover: var(--icon-rest);
+    & > .icon { color: var(--brand); }
+}
 .global-search__input {
     font-size: .875rem;
     background: transparent;
@@ -310,6 +470,19 @@ md-chip-set.login-methods {
     text-overflow: ellipsis;
 }
 .global-search__input:focus-visible { outline: none; }
+.global-search__clear[data-visible] {
+    transition: var(--button-transition), scale 240ms var(--ease-spring-spatial), visibility 0s;
+}
+.global-search__clear[data-visible="false"] {
+    opacity: 0;
+    scale: .75;
+    visibility: hidden;
+    pointer-events: none;
+    transition: var(--button-transition), visibility 0s var(--duration-sm);
+}
+@starting-style {
+    .global-search__clear[data-visible="true"] { opacity: 0; scale: .75; }
+}
 .global-search[aria-busy="true"] .global-search__icon { animation: ui-pulse 1s ease-in-out infinite; }
 .track-title__main { font: 700 .875rem/1.25 var(--font-sans); }
 .track-title__sub { font: 400 .8125rem/1.4 var(--font-sans); color: var(--muted); }
@@ -318,7 +491,12 @@ md-chip-set.login-methods {
     text-overflow: ellipsis;
     overflow: hidden;
 }
-.player-bar__status { font: var(--type-label-md); color: var(--muted); margin-block-start: 4px; }
+.player-bar__status {
+    max-inline-size: 100%;
+    min-block-size: 1lh;
+    font: var(--type-label-md);
+    color: var(--muted);
+}
 .player-bar__cover {
     flex: none;
     isolation: isolate;
@@ -375,6 +553,31 @@ md-chip-set.login-methods {
 .playing-eq > span:nth-child(3) { animation-delay: -.55s; transform: scaleY(.65); }
 [data-paused="true"] .playing-eq > span { animation-play-state: paused; transform: scaleY(.32); }
 @keyframes eq-dance { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+[data-shell-action="player-prev"] {
+    --icon-hover: translateX(-2.5px);
+    --icon-press: translateX(-4px) scale(.92);
+}
+[data-shell-action="player-next"] {
+    --icon-hover: translateX(2.5px);
+    --icon-press: translateX(4px) scale(.92);
+}
+[data-shell-action="player-shuffle"] {
+    --icon-hover: rotate(-8deg) scale(1.1);
+    --icon-press: scale(.9);
+}
+[data-shell-action="player-mode"] { --icon-hover: rotate(20deg) scale(1.08); }
+[data-shell-action="panel-queue"] { --icon-hover: translateY(-1.5px); }
+[data-shell-action="panel-queue"]:is([aria-pressed="true"], [aria-expanded="true"],
+    [data-aria-pressed="true"], [data-aria-expanded="true"]) {
+    --icon-rest: scale(1.1);
+    --icon-hover: var(--icon-rest);
+    & > .icon { color: var(--brand); }
+}
+[data-shell-action="player-clear"], [data-action="remove"], .button--danger,
+md-menu-item:is([data-tone="danger"], [data-tone="error"]) {
+    --icon-hover: rotate(-10deg) translateY(-1px);
+    --icon-press: scale(.9);
+}
 .queue-toggle { white-space: nowrap; font: var(--type-label-md); }
 [data-player-count]::before { content: "("; }
 [data-player-count]::after { content: ")"; }
@@ -397,8 +600,8 @@ md-chip-set.login-methods {
         position: relative;
         inline-size: 44px;
         block-size: 44px;
-        --md-filled-tonal-button-with-leading-icon-leading-space: 0px;
-        --md-filled-tonal-button-with-leading-icon-trailing-space: 0px;
+        --button-icon-inset: 0px;
+        gap: 0;
     }
     .queue-toggle__label, [data-player-count]::before, [data-player-count]::after { display: none; }
     [data-player-count] {
@@ -510,11 +713,12 @@ textarea:is(.input, .field__control) { min-block-size: 120px; resize: vertical; 
     justify-content: space-between;
     font: var(--type-title-md);
 }
-.disclosure__chevron, .disclosure__trigger > .icon:last-child, details > summary .icon {
-    transition: transform var(--duration-md) var(--ease-standard);
+.disclosure__chevron, :is(.disclosure__trigger, details > summary) > .icon:last-child {
+    --icon-transform-duration: 260ms;
 }
 .disclosure:is([open], [data-open="true"], .is-open) .disclosure__chevron,
-details[open] > summary .icon,
+details[open] > summary > :is(.disclosure__chevron, .icon:last-child),
+[aria-expanded="true"] > .disclosure__chevron,
 .disclosure__trigger[aria-expanded="true"] > .icon:last-child { transform: rotate(180deg); }
 
 .contextual-drawer {
@@ -622,6 +826,10 @@ details[open] > summary .icon,
     from { opacity: 0; transform: translateY(14px) scale(.985); }
     to { opacity: 1; transform: none; }
 }
+@keyframes ui-icon-enter {
+    from { opacity: 0; scale: .72; }
+    to { opacity: 1; scale: 1; }
+}
 @keyframes ui-icon-pop {
     from { opacity: .35; transform: rotate(-65deg) scale(.72); }
     to { opacity: 1; transform: none; }
@@ -646,15 +854,17 @@ details[open] > summary .icon,
 [data-motion="stagger"] {
     animation: ui-row-stagger var(--duration-md) var(--ease-emphasized-decel) calc(min(var(--stagger-i, 0), 8) * 38ms) both;
 }
-[data-motion="icon-pop"] {
+[data-motion="icon-pop"]:not(.icon-morph, .icon-morph__layer) {
     animation: ui-icon-pop var(--duration-lg) var(--ease-spring-spatial);
 }
-[data-motion="mode-pop"] {
+[data-motion="mode-pop"]:not(.icon-morph, .icon-morph__layer) {
     animation: ui-mode-pop var(--duration-md) var(--ease-spring-spatial);
 }
 
-.loader, .spinner, .status-spinner, .module-error-card[data-state="retrying"] .icon,
-[aria-busy="true"] > .icon[data-icon="loader-circle"] {
+/* Rotate a busy slot once, including loaders identified on the inner SVG. */
+:is(.loader, .spinner, .status-spinner, .module-error-card[data-state="retrying"] .icon,
+    :is([aria-busy="true"], [data-aria-busy="true"]) > .icon[data-icon="loader-circle"],
+    :is([aria-busy="true"], [data-aria-busy="true"]) > .icon-morph:has(> [data-icon="loader-circle"])):not(.icon-morph__layer) {
     animation: ui-spin .9s linear infinite;
 }
 .spinner, .status-spinner {
@@ -697,6 +907,7 @@ details[open] > summary .icon,
     opacity: 0;
     z-index: 9999;
 }
+md-menu-item { --icon-hover: scale(1.1); }
 md-menu-item[data-selected="true"] {
     --menu-item-ink: var(--md-sys-color-on-secondary-container);
     --md-menu-item-container-color: var(--md-sys-color-secondary-container);
@@ -728,6 +939,9 @@ md-menu-item > :is([slot="headline"], [slot="start"].icon, .popover-menu__check)
     --icon-size: 16px;
     inline-size: 16px;
     block-size: 16px;
+}
+:is(.popover-menu__icon, .popover-menu__check, .toast__icon):not(.icon-morph__layer) {
+    animation: ui-icon-enter var(--duration-md) var(--ease-spring-spatial);
 }
 
 .toast {
@@ -802,7 +1016,15 @@ md-menu-item > :is([slot="headline"], [slot="start"].icon, .popover-menu__check)
     padding: var(--space-2);
 }
 .toast__body, .toast__message, #statusText { overflow-wrap: anywhere; white-space: normal; }
-.toast__icon { color: var(--toast-accent); }
+.toast__title { display: flex; align-items: center; gap: var(--space-1); }
+.toast__icon {
+    --icon-size: 18px;
+    inline-size: 18px;
+    block-size: 18px;
+    flex-shrink: 0;
+    align-self: center;
+    color: var(--toast-accent);
+}
 .toast:is([data-tone="error"], [data-state="error"]) { --toast-accent: var(--md-sys-color-error); }
 .toast:is([data-tone="success"], [data-state="success"]) { --toast-accent: var(--md-sys-color-success); }
 .toast:is([data-tone="warning"], [data-state="warning"]) { --toast-accent: var(--md-sys-color-warning); }
