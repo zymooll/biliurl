@@ -78,13 +78,13 @@ Source: https://github.com/lucide-icons/lucide/tree/0.468.0/icons
     <path d="M21.5 13 19 7c-.7-1.3-1.5-2-3-2" />
   </symbol>
   <symbol id="i-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 20h.01" />
+    <path d="M12 19h.01" />
     <path d="M2 8.82a15 15 0 0 1 20 0" />
     <path d="M5 12.859a10 10 0 0 1 14 0" />
     <path d="M8.5 16.429a5 5 0 0 1 7 0" />
   </symbol>
   <symbol id="i-wifi-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 20h.01" />
+    <path d="M12 19h.01" />
     <path d="M8.5 16.429a5 5 0 0 1 7 0" />
     <path d="M5 12.859a10 10 0 0 1 5.17-2.69" />
     <path d="M19 12.859a10 10 0 0 0-2.007-1.523" />
@@ -135,12 +135,13 @@ Source: https://github.com/lucide-icons/lucide/tree/0.468.0/icons
   <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="m6 9 6 6 6-6" />
   </symbol>
-  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <polygon points="6 3 20 12 6 21 6 3" />
+  <!-- Round the same fraction of each edge to keep the filled triangle's centroid at (12, 12). -->
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <path d="M7 7.2Q7 4 10 5.6L19 10.4Q22 12 19 13.6L10 18.4Q7 20 7 16.8Z" />
   </symbol>
-  <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="14" y="4" width="4" height="16" rx="1" />
-    <rect x="6" y="4" width="4" height="16" rx="1" />
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <rect x="6.2" y="5" width="4.2" height="14" rx="1.6" />
+    <rect x="13.6" y="5" width="4.2" height="14" rx="1.6" />
   </symbol>
   <symbol id="i-skip-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="19 20 9 12 19 4 19 20" />
@@ -243,7 +244,7 @@ Source: https://github.com/lucide-icons/lucide/tree/0.468.0/icons
     <path d="M10 22h4" />
   </symbol>
   <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M20 6 9 17l-5-5" />
+    <path d="M20 6 9 18l-5-5" />
   </symbol>
   <symbol id="i-circle-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="10" />
@@ -288,12 +289,12 @@ Source: https://github.com/lucide-icons/lucide/tree/0.468.0/icons
         <md-icon-button type="submit" class="global-search__icon" data-shell-action="search-submit" aria-label="搜索" title="搜索"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></md-icon-button>
         <input id="global-search-input" type="search" class="global-search__input" data-slot="search-input"
                aria-label="搜索歌曲、歌手、视频、歌单链接或 ID" placeholder="搜索歌曲、歌手、视频或粘贴链接 / ID" autocomplete="off" enterkeyhint="search">
-        <md-icon-button type="button" class="global-search__clear" data-shell-action="search-clear" aria-label="清空搜索" title="清空搜索" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></md-icon-button>
+        <md-icon-button type="button" class="global-search__clear" data-shell-action="search-clear" aria-label="清空搜索" title="清空搜索" data-visible="false" inert hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></md-icon-button>
     </form>
 
     <div class="top-bar__actions">
         <md-icon-button type="button" data-shell-action="search-open" aria-label="打开搜索" title="打开搜索" aria-expanded="false" aria-controls="global-search-input"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></md-icon-button>
-        <md-filled-tonal-button type="button" data-mode="login" class="top-bar__login" aria-label="登录管理"><svg slot="icon" class="icon" aria-hidden="true"><use data-lock href="#i-lock-keyhole"/></svg><span>登录管理</span></md-filled-tonal-button>
+        <md-filled-tonal-button type="button" data-mode="login" data-lock class="top-bar__login" aria-label="登录管理"><svg slot="icon" class="icon" aria-hidden="true"><use href="#i-lock-keyhole"/></svg><span>登录管理</span></md-filled-tonal-button>
         <md-icon-button type="button" class="theme-switch" data-shell-action="theme" data-slot="theme-switch" aria-label="切换主题" title="切换主题"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg></md-icon-button>
     </div>
 </header>

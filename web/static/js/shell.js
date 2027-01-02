@@ -1,7 +1,29 @@
 import { createMonetController } from './core/monet.js';
 import { replayMotion } from './core/motion.js';
+import { morphIcon, pulseIcon } from './core/icon-motion.js';
 
 const themes = { auto: ['跟随系统', 'monitor'], light: ['浅色', 'sun'], dark: ['深色', 'moon'] };
+
+// Shell controls are stable for the lifetime of this mount. Keep only the latest
+// disposer for each channel, including when a room update repeats the same icon.
+function bindIconMotion(signal) {
+    const morphs = new Map();
+    const pulses = new Map();
+    signal?.addEventListener('abort', () => {
+        for (const stops of [morphs, pulses]) {
+            for (const stop of stops.values()) stop();
+            stops.clear();
+        }
+    }, { once: true });
+    return {
+        morph(button, icon, preset) {
+            morphs.set(button, morphIcon(button, icon, { preset, instant: !morphs.has(button) }));
+        },
+        pulse(button, kind) {
+            pulses.set(button, pulseIcon(button, kind));
+        }
+    };
+}
 
 export function readAppearance(storage) {
     const theme = storage.get('theme');
@@ -11,12 +33,12 @@ export function readAppearance(storage) {
 export function bindAppearance(root, storage, signal, update) {
     const doc = root.ownerDocument || root;
     const button = root.querySelector(action('theme')) ?? root.querySelector('[data-slot="theme-switch"]');
+    const { morph } = bindIconMotion(signal);
     function sync() {
         const { theme } = readAppearance(storage);
         doc.documentElement.dataset.theme = theme;
         const [label, icon] = themes[theme];
-        const use = button.querySelector('use');
-        use.setAttribute('href', use.getAttribute('href').split('#')[0] + '#i-' + icon);
+        morph(button, icon, 'theme');
         button.title = '主题为' + label + '，点击切换';
         button.setAttribute('aria-label', button.title);
         update?.({ theme });
@@ -25,7 +47,6 @@ export function bindAppearance(root, storage, signal, update) {
         const { theme } = readAppearance(storage);
         storage.set('theme', { auto: 'light', light: 'dark', dark: 'auto' }[theme]);
         sync();
-        replayMotion(button.querySelector('svg'), 'icon-pop');
     }, { signal });
     doc.defaultView.addEventListener('storage', event => {
         if (event.key === 'theme' || event.key === null) sync();
@@ -48,16 +69,35 @@ function emptySearch(requestId) {
     };
 }
 
-function bindSearch({ form, store, bus, sourceRegistry, signal, reveal, listen }) {
+function bindSearch({ form, store, bus, sourceRegistry, signal, reveal, listen, pulse }) {
     const input = form.querySelector('[data-slot="search-input"]');
     const clearButton = form.querySelector(action('search-clear'));
+    const submitButton = form.querySelector(action('search-submit'));
     const state = () => store.get('search');
     const patch = values => store.update('search', s => ({ ...s, ...values }));
-    let idleTimer, controller, composing = false;
+    let idleTimer, controller, clearFade, composing = false;
 
+    // Reserve the trailing button's space even while it is inert and transparent.
+    clearButton.style.opacity = '0';
+    clearButton.removeAttribute('hidden');
+    clearButton.dataset.visible = 'false';
+    clearButton.inert = true;
+    function syncClearButton() {
+        const visible = Boolean(input.value);
+        if (clearButton.dataset.visible === String(visible)) return;
+        const from = clearButton.ownerDocument.defaultView.getComputedStyle(clearButton).opacity;
+        clearFade?.cancel();
+        clearButton.dataset.visible = String(visible);
+        clearButton.inert = !visible;
+        clearButton.style.opacity = visible ? '' : '0';
+        clearFade = clearButton.animate?.([{ opacity: from }, { opacity: Number(visible) }], {
+            duration: visible ? 180 : 140, easing: 'cubic-bezier(.2,0,.2,1)'
+        });
+        if (visible) pulse(clearButton);
+    }
     function render(s) {
         form.setAttribute('aria-busy', String(s.state === 'loading'));
-        clearButton.hidden = !input.value;
+        syncClearButton();
     }
     function cancel() {
         clearTimeout(idleTimer);
@@ -100,7 +140,10 @@ function bindSearch({ form, store, bus, sourceRegistry, signal, reveal, listen }
     }
     function submit({ query: draft = input.value, page = 1 } = {}) {
         if (composing || typeof draft !== 'string' || !Number.isInteger(page) || page < 1) return;
-        if (input.value !== draft) input.value = draft;
+        if (input.value !== draft) {
+            input.value = draft;
+            syncClearButton();
+        }
         const query = draft.trim();
         if (!query) {
             clearTimeout(idleTimer);
@@ -119,7 +162,7 @@ function bindSearch({ form, store, bus, sourceRegistry, signal, reveal, listen }
     }
     // Keep the draft in the input. Only a committed search replaces the current results.
     function draftChanged(event) {
-        clearButton.hidden = !input.value;
+        syncClearButton();
         clearTimeout(idleTimer);
         if (composing || event.isComposing) return;
         if (!input.value.trim()) return submit();
@@ -138,7 +181,9 @@ function bindSearch({ form, store, bus, sourceRegistry, signal, reveal, listen }
     store.update('search', emptySearch(state().requestId));
     listen(form, 'submit', event => {
         event.preventDefault();
-        if (!composing) return submit();
+        if (composing) return;
+        pulse(submitButton);
+        return submit();
     });
     listen(input, 'compositionstart', () => {
         composing = true;
@@ -150,7 +195,10 @@ function bindSearch({ form, store, bus, sourceRegistry, signal, reveal, listen }
         if (event.key === 'Enter' && (composing || event.isComposing)) event.preventDefault();
     });
     listen(clearButton, 'click', clear);
-    signal.addEventListener('abort', cancel, { once: true });
+    signal.addEventListener('abort', () => {
+        clearFade?.cancel();
+        cancel();
+    }, { once: true });
     bus.on('search:focus', focusSearch, { signal });
     bus.on('search:submit', payload => submit(payload), { signal });
     bus.on('search:clear', clear, { signal });
@@ -208,7 +256,7 @@ function monetCandidates(room, song, displayUrl) {
     return list;
 }
 
-function bindPlayer({ app, bar, store, api, queueCommands, signal, listen }) {
+function bindPlayer({ app, bar, store, api, queueCommands, signal, listen, morph, pulse }) {
     const doc = bar.ownerDocument || document;
     const monet = createMonetController({ doc, signal });
     const img = bar.querySelector('.player-bar__cover img');
@@ -217,6 +265,7 @@ function bindPlayer({ app, bar, store, api, queueCommands, signal, listen }) {
     const statusField = bar.querySelector('.player-bar__status');
     const sourceBadge = bar.querySelector('[data-kind="source"]');
     const toggle = bar.querySelector(action('panel-queue'));
+    const coverIcon = bar.querySelector('.player-bar__cover svg');
     let primaryPending = false;
 
     async function togglePrimary(event) {
@@ -242,9 +291,26 @@ function bindPlayer({ app, bar, store, api, queueCommands, signal, listen }) {
         'player-clear': () => queueCommands.clearQueue({ signal }),
         'player-primary': togglePrimary
     };
+    const feedback = {
+        'player-prev': 'nudge-left',
+        'player-next': 'nudge-right',
+        'player-shuffle': 'shuffle',
+        'player-clear': 'trash'
+    };
     const buttons = bar.querySelectorAll('[data-shell-action^="player-"]');
-    for (const button of buttons) listen(button, 'click', commands[button.dataset.shellAction]);
-    listen(img, 'error', () => { img.hidden = true; });
+    for (const button of buttons) {
+        const name = button.dataset.shellAction;
+        listen(button, 'click', event => {
+            if (feedback[name]) pulse(button, feedback[name]);
+            return commands[name](event);
+        });
+    }
+    function showCoverIcon() {
+        if (img.hidden) return;
+        img.hidden = true;
+        pulse(coverIcon);
+    }
+    listen(img, 'error', showCoverIcon);
 
     function render(roomState) {
         const { status, snapshot: room, sync, connection } = roomState;
@@ -270,7 +336,7 @@ function bindPlayer({ app, bar, store, api, queueCommands, signal, listen }) {
 
         if (!url) {
             img.removeAttribute('src');
-            img.hidden = true;
+            showCoverIcon();
         } else if (img.getAttribute('src') !== url) {
             img.src = url;
             img.hidden = false;
@@ -300,10 +366,9 @@ function bindPlayer({ app, bar, store, api, queueCommands, signal, listen }) {
             if (name === 'player-mode') {
                 const index = String(room?.play_mode ?? 1);
                 const [icon, text] = modes[index];
+                morph(button, icon, 'mode');
                 if (button.dataset.playMode !== index) {
-                    if (button.dataset.playMode) replayMotion(button, 'mode-pop');
                     button.dataset.playMode = index;
-                    button.querySelector('use').setAttribute('href', '#i-' + icon);
                     button.title = text + '，切换播放模式';
                     button.setAttribute('aria-label', button.title);
                 }
@@ -312,7 +377,7 @@ function bindPlayer({ app, bar, store, api, queueCommands, signal, listen }) {
                 button.setAttribute('aria-pressed', String(paused));
                 button.title = activePlaying ? '暂停' : paused ? '继续播放' : '播放';
                 button.setAttribute('aria-label', button.title);
-                button.querySelector('use').setAttribute('href', activePlaying ? '#i-pause' : '#i-play');
+                morph(button, activePlaying ? 'pause' : 'play', 'play-pause');
             }
         }
     }
@@ -337,6 +402,7 @@ export function createShell({ root, store, storage, api, overlays, bus, sourceRe
     const libraryButton = top.querySelector(action('library-toggle'));
     const queueButton = bar.querySelector(action('panel-queue'));
     const modeButtons = top.querySelectorAll('[data-mode]');
+    const { morph, pulse } = bindIconMotion(signal);
     const mobile = view.matchMedia('(width < 720px)');
     const desktop = view.matchMedia('(width >= 1100px)');
     const state = () => store.get('shell');
@@ -435,7 +501,7 @@ export function createShell({ root, store, storage, api, overlays, bus, sourceRe
         main.inert = drawer;
         scrim.hidden = !drawer;
         searchButton.setAttribute('aria-expanded', String(s.searchOpen));
-        searchButton.querySelector('use').setAttribute('href', s.searchOpen ? '#i-x' : '#i-search');
+        morph(searchButton, s.searchOpen ? 'x' : 'search', 'search');
         searchButton.title = s.searchOpen ? '收起搜索' : '打开搜索';
         searchButton.setAttribute('aria-label', searchButton.title);
     }
@@ -460,14 +526,16 @@ export function createShell({ root, store, storage, api, overlays, bus, sourceRe
         const locks = top.querySelectorAll('[data-lock]');
         store.subscribe('admin', s => s.status, status => {
             const unlocked = status === 'unlocked';
-            for (const use of locks) {
-                use.setAttribute('href', unlocked ? '#i-lock-keyhole-open' : '#i-lock-keyhole');
-                use.closest('[data-mode]').title = unlocked ? '登录管理，已解锁' : '登录管理，未解锁';
+            for (const button of locks) {
+                button.dataset.iconState = unlocked ? 'unlocked' : 'locked';
+                morph(button, unlocked ? 'lock-keyhole-open' : 'lock-keyhole', 'lock');
+                button.title = unlocked ? '登录管理，已解锁' : '登录管理，未解锁';
             }
         }, { signal, immediate: true });
-        search = bindSearch({ form, store, bus, sourceRegistry, signal, reveal: revealSearch, listen });
-        bindPlayer({ app, bar, store, api, queueCommands, signal, listen });
+        search = bindSearch({ form, store, bus, sourceRegistry, signal, reveal: revealSearch, listen, pulse });
+        bindPlayer({ app, bar, store, api, queueCommands, signal, listen, morph, pulse });
         for (const button of modeButtons) listen(button, 'click', () => {
+            pulse(button);
             if (button.dataset.mode === 'room') {
                 jumpToSection('discover');
                 bus.emit('search:clear', { focus: false });
@@ -476,8 +544,16 @@ export function createShell({ root, store, storage, api, overlays, bus, sourceRe
                 setMode(state().mode === 'login' ? 'room' : 'login');
             }
         });
-        listen(libraryButton, 'click', () => state().libraryOpen ? closeLibrary() : openLibrary());
-        listen(queueButton, 'click', () => state().activeSection === 'queue' ? closePanel() : openPanel());
+        listen(libraryButton, 'click', () => {
+            pulse(libraryButton);
+            if (state().libraryOpen) closeLibrary();
+            else openLibrary();
+        });
+        listen(queueButton, 'click', () => {
+            pulse(queueButton);
+            if (state().activeSection === 'queue') closePanel();
+            else openPanel();
+        });
         listen(searchButton, 'click', () => {
             if (state().searchOpen) patch({ searchOpen: false });
             else search.focusSearch();
